@@ -1,0 +1,29 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "dependencyDashboard": {
+    "enabled": true,
+    "title": "Renovate Dashboard 🤖"
+  },
+  "rebaseWhen": "conflicted",
+  "packageRules": [
+    {
+      "description": "Third-party GitHub Actions (everything except first-party projectbluefin/**) are offered only once their release is three days old, so a compromised release has time to be spotted and pulled upstream before it lands here.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["!projectbluefin/**"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Every dependency update to this production Cloudflare Worker waits for human review before merging.",
+      "matchPackageNames": ["*"],
+      "automerge": false
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "enabled": true
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on Monday"]
+  }
+}
