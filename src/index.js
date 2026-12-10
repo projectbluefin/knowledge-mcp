@@ -327,6 +327,49 @@ async function refreshIndex(env) {
   return summary;
 }
 
+// A person who opens the endpoint in a browser would otherwise get a bare
+// "Not Found" on / and a JSON-RPC "Method not allowed." on GET /mcp, which
+// reads as an outage. Browsers get a short page instead; MCP clients never ask
+// for text/html, so their traffic is untouched.
+const LANDING = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Bluefin MCP</title>
+</head>
+<body>
+<main>
+<h1>Project Bluefin MCP</h1>
+<p>This is a Model Context Protocol endpoint for AI agents, not a web page.
+The service is running. Point an MCP client at
+<code>https://mcp.projectbluefin.io/mcp</code> (streamable HTTP, no token):</p>
+<pre>{
+  "mcpServers": {
+    "projectbluefin": {
+      "type": "http",
+      "url": "https://mcp.projectbluefin.io/mcp"
+    }
+  }
+}</pre>
+<p>Tools: <code>search_knowledge</code>, <code>get_repo_conventions</code>,
+<code>get_factory_status</code>, <code>get_work_queue</code>.
+Liveness: <a href="/health">/health</a>.
+Source: <a href="https://github.com/projectbluefin/knowledge-mcp">projectbluefin/knowledge-mcp</a>.</p>
+</main>
+</body>
+</html>
+`;
+
+/** True for a plain browser visit: a GET that wants HTML and is not an SSE stream. */
+function wantsLandingPage(request, url) {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  if (url.pathname === "/") return true;
+  if (url.pathname !== "/mcp") return false;
+  const accept = request.headers.get("accept") ?? "";
+  return accept.includes("text/html") && !accept.includes("text/event-stream");
+}
+
 export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(refreshIndex(env));
@@ -338,6 +381,15 @@ export default {
     // Cheap liveness probe that does not touch KV.
     if (url.pathname === "/health") {
       return Response.json({ status: "ok", endpoint: "/mcp" });
+    }
+
+    if (wantsLandingPage(request, url)) {
+      return new Response(request.method === "HEAD" ? null : LANDING, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "public, max-age=3600",
+        },
+      });
     }
 
     // The factory receives no Cloudflare env, so the handler closes over it.

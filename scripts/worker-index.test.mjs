@@ -176,6 +176,54 @@ test("/health answers without reading KV, so a liveness probe cannot be a cache 
   assert.equal(store.reads, 0);
 });
 
+test("a browser visit to / or GET /mcp gets the landing page, not an error", async () => {
+  const { KB, store } = kv(null);
+  const worker = await loadWorker();
+  const html = { accept: "text/html,application/xhtml+xml,*/*;q=0.8" };
+  const before = createMcpHandler.handlers.length;
+
+  for (const [path, headers] of [
+    ["/", {}],
+    ["/", html],
+    ["/mcp", html],
+  ]) {
+    const res = await worker.fetch(
+      new Request(`https://mcp.projectbluefin.io${path}`, { headers }),
+      { KB },
+      {},
+    );
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get("content-type"), /^text\/html/);
+    const body = await res.text();
+    assert.match(body, /https:\/\/mcp\.projectbluefin\.io\/mcp/);
+    assert.match(body, /search_knowledge/);
+  }
+  assert.equal(store.reads, 0, "the landing page does not touch KV");
+  assert.equal(createMcpHandler.handlers.length, before, "no MCP handler built");
+});
+
+test("MCP traffic on /mcp still reaches the MCP handler", async () => {
+  const { KB } = kv(index([entry()]));
+  const { worker } = await withTools({ KB });
+
+  for (const init of [
+    { method: "GET", headers: { accept: "text/event-stream" } },
+    { method: "GET", headers: { accept: "text/html, text/event-stream" } },
+    {
+      method: "POST",
+      headers: { accept: "application/json, text/event-stream", "content-type": "application/json" },
+      body: "{}",
+    },
+  ]) {
+    const res = await worker.fetch(
+      new Request("https://mcp.projectbluefin.io/mcp", init),
+      { KB },
+      {},
+    );
+    assert.deepEqual(await res.json(), { stub: "mcp", route: "/mcp" });
+  }
+});
+
 test("every other path is routed to the MCP handler on /mcp with the hostname allowlist", async () => {
   const { KB } = kv(index([entry()]));
   const { worker } = await withTools({ KB });
